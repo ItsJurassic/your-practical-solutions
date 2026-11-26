@@ -7,7 +7,7 @@ What “everything” means on each change:
 | Surface | What must update |
 |---|---|
 | Shopify (shop.yourpracticalsolutions.com) | The product itself (status, price, category collection, shipping weight, photos). Never delete; archive instead. |
-| Marketing site (yourpracticalsolutions.com) | Baked catalog (`products.json`), local product pages, shop filters, category sections and pages, nav counts, and the **house navigator** (rooms, counts, and product links). |
+| Marketing site (yourpracticalsolutions.com) | Live Storefront API catalog on the shop, product pages, filters, category sections, and house navigator, with baked `products.json` as fallback; local product pages; nav counts; and the **house navigator** (rooms, counts, and product links). Buy Now stays off until `data/catalog-public.json` has `live: true`. |
 | Master Operations Sheet | Product tab (`Shopify Drafts 11-11`) diffs, plus a **Change Log** row (newest first). `Products (Built)` only if one of the original 10 Top 10 drafts changed. |
 | Margin breakdown | `Supplier costs` and **input columns only** on `Margin breakdown` (A–H, K, L, V–Y). Never write formula columns I, J, M–U or Settings F7:F10. Keep archived rows at the bottom under **Archived (not on the site)**. |
 | Amazon | **Not connected yet.** Placeholder step: skip, and report that Amazon was skipped. When it is connected, push the same add / remove / price / category change and include Amazon in the consistency check. |
@@ -28,7 +28,7 @@ bash scripts/sync-everything.sh --check
 
 | Command | What it does |
 |---|---|
-| `python3 scripts/sync-everything.py --check` | Consistency check only. Exits **1** on any mismatch. No writes. |
+| `python3 scripts/sync-everything.py --check` | Consistency check only. Exits **1** on any mismatch. No writes. Includes a live Storefront API count check (tokenless, or the public token in `config.js`) against `products.json` / the Shopify snapshot. If the Online Store password is still on, that probe is a manual step and does not fail the check. |
 | `python3 scripts/sync-everything.py --dry-run` | Same check, plus prints the rebuild / payload / deploy steps it would take. Exits 1 on mismatch. |
 | `python3 scripts/sync-everything.py --snapshot FILE --rebuild --write-payloads` | Ingest a Shopify connector snapshot, rebuild the site catalog, pages, filters, nav, and navigator, and write sheet payloads. Does **not** deploy and does **not** write to Google Sheets or Shopify. |
 | `python3 scripts/sync-everything.py --check --sheets-dir /workspace/yps-research/sync-exports` | Also compare exported sheet CSVs (see below) to the snapshot and `products.json`. |
@@ -151,6 +151,7 @@ To add a new room, add a hotspot on the plan (`house-plan.js`) **and** a matchin
 
 ## What the consistency check compares
 
+- Live Storefront API product count vs `products.json` / the Shopify snapshot ACTIVE count. Uses tokenless access, or `storefrontPublicToken` in `config.js` if set. If the Online Store password is on (Storefront returns “Online Store channel is locked”), this is a **manual step** and does not fail the check. A configured token that errors, or a successful fetch with the wrong count, **fails** the check.
 - Shopify snapshot ACTIVE / DRAFT / ARCHIVED vs `products.json` (handles, price, product type)
 - `products.json` vs local product pages (every ACTIVE handle has `products/<handle>/index.html`; archived pages are gone)
 - `products.json` vs `data/navigator-index.json` and vs the category map (every ACTIVE product reachable; archived absent)
@@ -160,6 +161,28 @@ To add a new room, add a hotspot on the plan (`house-plan.js`) **and** a matchin
 - Shipping zones: if `data/shipping-profiles.json` exists (or the Shopify snapshot includes `deliveryProfiles`), the check **fails** when any profile or zone includes California (US-CA). The usual product snapshot does **not** include delivery profiles, so if that file is missing the check prints a **manual step** (it does not fail): pull current delivery profiles with the Shopify connector and confirm no zone includes US-CA, then save the pull to `data/shipping-profiles.json` and re-run `--check`.
 
 ---
+
+
+---
+
+## Live catalog on the marketing site
+
+The shop, product pages, filters, category sections, and house navigator load products from the Shopify Storefront API in the browser (`storefront-catalog.js`).
+
+1. **Storefront API** (first): tokenless access by default, or the public token in `config.js` (`storefrontPublicToken`) if one is set. A Storefront public token is meant to be public in client code. **Never** put an Admin token or a Headless private token in the repo.
+2. **Supabase `yps-products`** (second): existing server cache, if the Storefront request fails.
+3. **`products.json`** (fallback): the baked catalog from `scripts/build-products.py`. Keep rebuilding and deploying it on every catalog change so the site still works if Shopify is unreachable.
+
+`data/catalog-public.json` top-level `live` remains the Buy Now / checkout switch. Leave it `false` while the Shopify storefront is password-protected so shoppers are not sent to `/password`. Flip it to `true` only after the password is off and Buy buttons have been checked against real Shopify checkout.
+
+A public token is optional once the password is off: tokenless Storefront access can read published products, collections, and the cart. To add a public token later (higher limits, or if tokenless is disabled), the owner creates one in Shopify admin — the connector cannot create Storefront tokens:
+
+1. Install the [Headless channel](https://apps.shopify.com/headless) from the Shopify App Store.
+2. On installation, click **Create storefront** (or, if Headless is already installed: **Sales channels → Headless → Add storefront**).
+3. Copy the **public** access token only. Paste it into `storefrontPublicToken` in `config.js`. Never paste the private token.
+4. If you use a Headless token, publish the products you want on the site to the Headless channel; products that are only on the Online Store channel will not appear. Tokenless access uses the Online Store channel, so it does not need that extra publish step.
+
+See [Getting started with the Storefront API](https://shopify.dev/docs/storefronts/headless/building-with-the-storefront-api/getting-started).
 
 ## Standing “do not”
 

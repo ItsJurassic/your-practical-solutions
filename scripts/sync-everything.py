@@ -350,6 +350,8 @@ def deploy(message: str, extra_paths: list[str] | None = None) -> str:
         "house-plan.js",
         "app.js",
         "site.js",
+        "config.js",
+        "storefront-catalog.js",
         "styles.css",
         "themes.css",
         "content",
@@ -432,7 +434,9 @@ def checklist(step: str) -> None:
      and include Amazon in the consistency check.
 
   7. Verify live: fetch https://yourpracticalsolutions.com/products.json
-     and /data/navigator-index.json; spot-check a product page, a category
+     and /data/navigator-index.json; the check also probes the live
+     Storefront API count (tokenless or public token in config.js)
+     against products.json / the Shopify snapshot. Spot-check a product page, a category
      filter, and a house-navigator room.
 """)
     if step:

@@ -1,4 +1,5 @@
 import { CONFIG, shopUrl, collectionUrl } from "./config.js";
+import { fetchStorefrontCatalog } from "./storefront-catalog.js?v=21";
 import { loadCategoryData, visibleEntries, findCategory, isCategoryVisible } from "./categories.js";
 
 const BASE = window.__SITE_BASE__ || "./";
@@ -108,12 +109,17 @@ async function fetchJson(url, ms) {
 let catalogPromise;
 export function loadCatalog() {
   catalogPromise ||= (async () => {
-    const [live, baked] = await Promise.all([fetchJson(LIVE_URL, 4500), fetchJson(`${BASE}products.json`, 8000)]);
+    const [storefront, live, baked] = await Promise.all([
+      fetchStorefrontCatalog({ timeoutMs: 8000 }),
+      fetchJson(LIVE_URL, 4500),
+      fetchJson(`${BASE}products.json`, 8000),
+    ]);
     let cat, source;
-    if (live?.ok && Array.isArray(live.products)) { cat = live; source = "live"; }
+    if (storefront?.ok && Array.isArray(storefront.products) && storefront.products.length) { cat = storefront; source = "storefront"; }
+    else if (live?.ok && Array.isArray(live.products)) { cat = live; source = "live"; }
     else if (baked?.products?.length) { cat = baked; source = "baked"; }
     else if (live?.stale && live.products?.length) { cat = live; source = "stale-cache"; }
-    else { cat = baked || live || EMPTY; source = baked ? "baked" : "none"; }
+    else { cat = baked || live || storefront || EMPTY; source = baked ? "baked" : "none"; }
     if (!cat.collections?.length && baked?.collections?.length) cat = { ...cat, collections: baked.collections };
     // DRAFT products can also come from yps-products with coming_soon.
     // Sanitized public catalog (no supplier cost/source) supplies local pages, approved prices,
@@ -171,8 +177,16 @@ export function loadCatalog() {
         .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
       cat = { ...cat, products: [...active, ...drafts] };
     }
-    window.__CATALOG_SOURCE__ = { source, liveOk: !!live?.ok, liveReason: live?.reason || null, count: cat.products?.length || 0 };
-    return { ...EMPTY, ...cat };
+    window.__CATALOG_SOURCE__ = {
+      source,
+      liveOk: !!live?.ok,
+      liveReason: live?.reason || null,
+      storefrontOk: !!storefront?.ok,
+      storefrontReason: storefront?.reason || null,
+      storefrontAuth: storefront?.auth || null,
+      count: cat.products?.length || 0,
+    };
+    return { ...EMPTY, ...cat, checkout_open: checkoutOpen };
   })();
   return catalogPromise;
 }
@@ -397,22 +411,70 @@ async function initCategory() {
 }
 
 
-function initProduct() {
+function productHandleFromPath() {
+  const m = (location.pathname || "").match(/\/products\/([^/]+)\/?$/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+function applyPdpFromCatalog(p, checkoutOpen) {
+  if (!p) return;
+  const priceEl = document.querySelector(".pdp-price");
+  if (priceEl && p.price != null && p.price !== "") {
+    const ranged = p.price_max && Number(p.price_max) > Number(p.price);
+    priceEl.textContent = ranged ? `From ${money(p.price, p.currency)}` : money(p.price, p.currency);
+  }
+  const buy = document.querySelector("a.pdp-buy");
+  const note = document.querySelector(".pdp-buy-note");
+  // Buy Now is only wired when catalog-public.json has live:true (checkout open).
+  // While the Shopify storefront is password-protected, leave Coming soon in place.
+  if (buy && checkoutOpen && !p.coming_soon) {
+    const href = p.variant_id
+      ? `${shopUrl()}/cart/${p.variant_id}:1`
+      : `${shopUrl()}/products/${p.handle}`;
+    buy.className = "btn btn-primary btn-block pdp-buy";
+    buy.setAttribute("href", href);
+    buy.setAttribute("rel", "noopener");
+    buy.textContent = "Buy Now";
+    if (note) note.textContent = "Secure checkout on Shopify. You pay a reduced shipping rate (half our cost) at checkout.";
+  }
+}
+
+async function initProduct() {
   const main = document.getElementById("pdp-main");
   const thumbs = document.querySelectorAll(".pdp-thumb");
-  if (!main || !thumbs.length) return;
-  thumbs.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const src = btn.getAttribute("data-src");
-      if (!src) return;
-      main.src = src;
-      thumbs.forEach((b) => {
-        const on = b === btn;
-        b.classList.toggle("is-active", on);
-        b.setAttribute("aria-pressed", String(on));
+  if (main && thumbs.length) {
+    thumbs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const src = btn.getAttribute("data-src");
+        if (!src) return;
+        main.src = src;
+        thumbs.forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("is-active", on);
+          b.setAttribute("aria-pressed", String(on));
+        });
       });
     });
-  });
+  }
+  const handle = productHandleFromPath();
+  if (!handle) return;
+  try {
+    const cat = await loadCatalog();
+    const products = cat.products || [];
+    const current = products.find((p) => p.handle === handle || p.site_handle === handle);
+    applyPdpFromCatalog(current, !!cat.checkout_open);
+    const related = document.querySelector(".pdp-related .products");
+    if (related && current) {
+      const handles = new Set(categoryHandlesFor(current));
+      const more = products.filter((p) => {
+        if (p.handle === current.handle || p.site_handle === handle) return false;
+        return categoryHandlesFor(p).some((h) => handles.has(h));
+      }).slice(0, 4);
+      if (more.length) related.innerHTML = more.map(productCard).join("");
+    }
+  } catch (err) {
+    console.warn("live product update failed", err);
+  }
 }
 
 wireShopLinks();

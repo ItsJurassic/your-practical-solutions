@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Shared catalog + house-navigator sync helpers.
 
-Used by build-navigator.py and sync-everything.py. Does not call Shopify or
-Google Drive; those connector steps are documented in docs/CHANGE-SYNC.md.
+Used by build-navigator.py and sync-everything.py. The consistency check
+can probe the public Storefront API (tokenless or a public token from
+config.js). Admin/Google Drive connector steps stay in docs/CHANGE-SYNC.md.
 """
 from __future__ import annotations
 
@@ -12,6 +13,8 @@ import re
 import sys
 from collections import defaultdict
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOT = ROOT / "data" / "shopify-snapshot.json"
@@ -592,6 +595,164 @@ def shipping_zones_ca_check(raw=None) -> dict:
     }
 
 
+
+STOREFRONT_PRODUCTS_QUERY = """
+query Products($after: String) {
+  products(first: 50, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { handle }
+  }
+}
+"""
+
+
+def load_storefront_config() -> dict:
+    text = (ROOT / "config.js").read_text(encoding="utf-8")
+
+    def grab(name: str, default: str = "") -> str:
+        m = re.search(rf"{re.escape(name)}\s*:\s*\"([^\"]*)\"", text)
+        return m.group(1) if m else default
+
+    return {
+        "domain": grab("shopifyDomain", "xvdkyq-xg.myshopify.com"),
+        "version": grab("storefrontApiVersion", "2026-10"),
+        "token": grab("storefrontPublicToken", ""),
+    }
+
+
+def storefront_live_check(*, expected_count: int | None = None, timeout: int = 20) -> dict:
+    """Fetch published product count from the Storefront API and compare it.
+
+    A missing token falls back to tokenless access. If the Online Store
+    password is still on, this is a manual step (not a consistency failure).
+    A configured token that errors, or a successful fetch whose count does
+    not match products.json / the Shopify snapshot, is a failure.
+    """
+    cfg = load_storefront_config()
+    token = (cfg.get("token") or "").strip()
+    auth = "public-token" if token else "tokenless"
+    url = f"https://{cfg['domain']}/api/{cfg['version']}/graphql.json"
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    if token:
+        headers["X-Shopify-Storefront-Access-Token"] = token
+
+    def post(query: str, variables: dict | None = None) -> dict:
+        body = json.dumps({"query": query, "variables": variables or {}}).encode()
+        req = Request(url, data=body, headers=headers, method="POST")
+        with urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode())
+
+    result = {
+        "available": False,
+        "ok": True,
+        "manual_step": False,
+        "issues": [],
+        "auth": auth,
+        "token_configured": bool(token),
+        "count": None,
+        "expected_count": expected_count,
+        "handles": [],
+        "note": "",
+    }
+    try:
+        handles: list[str] = []
+        after = None
+        for _ in range(20):
+            data = post(STOREFRONT_PRODUCTS_QUERY, {"after": after})
+            errors = data.get("errors") or []
+            if errors:
+                msg = errors[0].get("message") or "Storefront GraphQL error"
+                if re.search(r"online store channel is locked|password", msg, re.I):
+                    result["manual_step"] = True
+                    result["note"] = (
+                        "Storefront API is blocked because the Online Store password "
+                        "is still on (Online Store channel is locked). Remove the "
+                        "password, then re-run --check; it compares the live "
+                        "Storefront count to products.json / the Shopify snapshot."
+                    )
+                    return result
+                raise RuntimeError(msg)
+            conn = (data.get("data") or {}).get("products") or {}
+            for node in conn.get("nodes") or []:
+                if node.get("handle"):
+                    handles.append(node["handle"])
+            page = conn.get("pageInfo") or {}
+            if not page.get("hasNextPage"):
+                break
+            after = page.get("endCursor")
+        result["available"] = True
+        result["count"] = len(handles)
+        result["handles"] = handles
+        if expected_count is None:
+            result["note"] = f"Storefront API ({auth}) returned {len(handles)} products."
+            return result
+        if len(handles) != expected_count:
+            result["ok"] = False
+            result["issues"].append({
+                "kind": "storefront_count_mismatch",
+                "storefront_count": len(handles),
+                "expected_count": expected_count,
+                "auth": auth,
+            })
+            result["note"] = (
+                f"Storefront API ({auth}) returned {len(handles)} products, "
+                f"expected {expected_count}."
+            )
+        else:
+            result["note"] = (
+                f"Storefront API ({auth}) returned {len(handles)} products, "
+                "matching Shopify / products.json."
+            )
+        return result
+    except (HTTPError, URLError, TimeoutError, RuntimeError, json.JSONDecodeError, OSError) as exc:
+        msg = str(exc)
+        if isinstance(exc, HTTPError):
+            try:
+                body = exc.read().decode(errors="replace")
+                parsed = json.loads(body) if body else {}
+                err0 = (parsed.get("errors") or [{}])[0]
+                if isinstance(err0, dict) and err0.get("message"):
+                    msg = err0["message"]
+                elif body:
+                    msg = f"HTTP {exc.code}: {body[:200]}"
+            except Exception:
+                pass
+        if isinstance(exc, HTTPError) and exc.code in (401, 403):
+            result["manual_step"] = True
+            result["note"] = (
+                "Storefront API returned HTTP "
+                f"{exc.code}. If the Online Store password is on, remove it "
+                "and re-run --check."
+            )
+            return result
+        if re.search(r"online store channel is locked|password", msg, re.I):
+            result["manual_step"] = True
+            result["note"] = (
+                "Storefront API is blocked because the Online Store password "
+                "is still on. Remove the password, then re-run --check."
+            )
+            return result
+        if token:
+            result["ok"] = False
+            result["issues"].append({
+                "kind": "storefront_token_failed",
+                "auth": auth,
+                "error": msg[:300],
+            })
+            result["note"] = f"Configured Storefront public token failed: {msg[:200]}"
+        else:
+            result["manual_step"] = True
+            result["note"] = (
+                f"Storefront tokenless fetch failed ({msg[:200]}). "
+                "Once the storefront is public, --check compares the live count "
+                "to products.json / the Shopify snapshot."
+            )
+        return result
+
+
 def run_consistency_check(
     *,
     sheet_issues: list[dict] | None = None,
@@ -640,6 +801,9 @@ def run_consistency_check(
         issues.extend(sheet_issues)
     ship = shipping_zones_ca_check()
     issues.extend(ship["issues"])
+    expected_live = snap_cmp["products_json_count"] or len(products_doc.get("products") or [])
+    storefront = storefront_live_check(expected_count=expected_live)
+    issues.extend(storefront["issues"])
 
     report = {
         "ok": len(issues) == 0,
@@ -666,6 +830,7 @@ def run_consistency_check(
             "note": "Amazon is not connected yet. When it is, this check will compare Amazon listings to the same Shopify snapshot (handle, price, status, category) and the pipeline will push adds, removals, price changes, and category changes to Amazon.",
         },
         "shipping_zones": ship,
+        "storefront_live": storefront,
         "issue_count": len(issues),
         "issues": issues,
     }
@@ -690,6 +855,11 @@ def print_report(report: dict, file=sys.stdout) -> None:
         print(f"  shipping zones: {ship.get('note')}  (profiles checked: {ship.get('profiles_checked', 0)})", file=file)
     else:
         print(f"  shipping zones: MANUAL STEP — {ship.get('note', 'profile data not in snapshot; confirm no zone includes US-CA.')}", file=file)
+    sf = report.get("storefront_live") or {}
+    if sf.get("available"):
+        print(f"  storefront live: {sf.get('note')}", file=file)
+    else:
+        print(f"  storefront live: MANUAL STEP — {sf.get('note', 'could not query the Storefront API.')}", file=file)
     if report["issues"]:
         print("  issues:", file=file)
         for iss in report["issues"]:
