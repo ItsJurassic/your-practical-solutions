@@ -101,7 +101,17 @@
           <div><span class="eyebrow">Categories</span><h2>Shop by category</h2><p>Everything we sell is organised into a handful of practical collections.</p></div>
           <a class="btn btn-ghost" href="shop.html">View all</a>
         </div>
-        <div class="cats" id="home-cats"></div>
+        <div class="product-slider" data-slider>
+          <div class="cats" id="home-cats" data-slider-track></div>
+          <div class="product-slider-controls">
+            <button type="button" class="product-slider-btn product-slider-prev" aria-label="Previous categories" aria-controls="home-cats" disabled>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+            </button>
+            <button type="button" class="product-slider-btn product-slider-next" aria-label="Next categories" aria-controls="home-cats" disabled>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -111,8 +121,8 @@
           <div><span class="eyebrow">Featured</span><h2>Popular right now</h2><p>Every product links straight to its page in our Shopify store.</p></div>
           <a class="btn btn-ghost" href="shop.html">Shop all</a>
         </div>
-        <div class="product-slider" data-product-slider>
-          <div class="products" id="home-products"></div>
+        <div class="product-slider" data-slider>
+          <div class="products" id="home-products" data-slider-track></div>
           <div class="product-slider-controls">
             <button type="button" class="product-slider-btn product-slider-prev" aria-label="Previous popular products" aria-controls="home-products" disabled>
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
@@ -158,6 +168,6 @@
   </main>
 {{FOOTER}}
 {{BOTTOMNAV}}
-  <script type="module" src="site.js?v=22"></script>
+  <script type="module" src="site.js?v=23"></script>
 </body>
 </html>

@@ -265,13 +265,21 @@ function pageScrollWidth(scroller) {
   return scroller.clientWidth + gap;
 }
 
+function sliderTrack(root) {
+  return root.querySelector("[data-slider-track]") || root.querySelector(".products, .cats");
+}
+
+function sliderItems(scroller) {
+  return scroller.querySelectorAll(":scope > .product, :scope > .product-soon, :scope > .cat");
+}
+
 function updateProductSlider(root) {
-  const scroller = root.querySelector(".products");
+  const scroller = sliderTrack(root);
   const prev = root.querySelector(".product-slider-prev");
   const next = root.querySelector(".product-slider-next");
   const controls = root.querySelector(".product-slider-controls");
   if (!scroller || !prev || !next) return;
-  const cards = scroller.querySelectorAll(":scope > .product, :scope > .product-soon");
+  const cards = sliderItems(scroller);
   const canSlide = cards.length > 2 && scroller.scrollWidth > scroller.clientWidth + 2;
   root.classList.toggle("is-static", !canSlide);
   if (controls) controls.hidden = !canSlide;
@@ -289,7 +297,7 @@ function wireProductSlider(root) {
     if (root) updateProductSlider(root);
     return;
   }
-  const scroller = root.querySelector(".products");
+  const scroller = sliderTrack(root);
   const prev = root.querySelector(".product-slider-prev");
   const next = root.querySelector(".product-slider-next");
   if (!scroller || !prev || !next) return;
@@ -317,11 +325,14 @@ async function initHome() {
   const [cat, catData] = await Promise.all([loadCatalog(), loadCategoryData(BASE)]);
   const cols = visibleEntries(catData);
   const catsEl = document.getElementById("home-cats");
-  if (catsEl) catsEl.innerHTML = cols.map((c) => categoryTile(c)).join("");
+  if (catsEl) {
+    catsEl.innerHTML = cols.map((c) => categoryTile(c)).join("");
+    wireProductSlider(catsEl.closest("[data-slider]"));
+  }
   const grid = document.getElementById("home-products");
   if (grid) {
     grid.innerHTML = cat.products.length ? cat.products.slice(0, 8).map(productCard).join("") : emptyState();
-    wireProductSlider(grid.closest("[data-product-slider]"));
+    wireProductSlider(grid.closest("[data-slider]"));
   }
   const count = document.getElementById("stat-products");
   if (count) count.textContent = String(cat.products.length);
