@@ -259,6 +259,59 @@ function wireShopLinks() {
   document.querySelectorAll("[data-year]").forEach((el) => { el.textContent = new Date().getFullYear(); });
 }
 
+
+function pageScrollWidth(scroller) {
+  const gap = parseFloat(getComputedStyle(scroller).columnGap || getComputedStyle(scroller).gap) || 0;
+  return scroller.clientWidth + gap;
+}
+
+function updateProductSlider(root) {
+  const scroller = root.querySelector(".products");
+  const prev = root.querySelector(".product-slider-prev");
+  const next = root.querySelector(".product-slider-next");
+  const controls = root.querySelector(".product-slider-controls");
+  if (!scroller || !prev || !next) return;
+  const cards = scroller.querySelectorAll(":scope > .product, :scope > .product-soon");
+  const canSlide = cards.length > 2 && scroller.scrollWidth > scroller.clientWidth + 2;
+  root.classList.toggle("is-static", !canSlide);
+  if (controls) controls.hidden = !canSlide;
+  const max = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+  const atStart = scroller.scrollLeft <= 2;
+  const atEnd = scroller.scrollLeft >= max - 2;
+  prev.disabled = !canSlide || atStart;
+  next.disabled = !canSlide || atEnd;
+  prev.setAttribute("aria-disabled", String(prev.disabled));
+  next.setAttribute("aria-disabled", String(next.disabled));
+}
+
+function wireProductSlider(root) {
+  if (!root || root.dataset.sliderReady) {
+    if (root) updateProductSlider(root);
+    return;
+  }
+  const scroller = root.querySelector(".products");
+  const prev = root.querySelector(".product-slider-prev");
+  const next = root.querySelector(".product-slider-next");
+  if (!scroller || !prev || !next) return;
+  root.dataset.sliderReady = "1";
+  const scrollPage = (dir) => {
+    scroller.scrollBy({ left: dir * pageScrollWidth(scroller), behavior: "smooth" });
+  };
+  prev.addEventListener("click", () => scrollPage(-1));
+  next.addEventListener("click", () => scrollPage(1));
+  scroller.addEventListener("scroll", () => updateProductSlider(root), { passive: true });
+  window.addEventListener("resize", () => updateProductSlider(root));
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(() => updateProductSlider(root));
+    ro.observe(scroller);
+  }
+  if (typeof MutationObserver === "function") {
+    const mo = new MutationObserver(() => updateProductSlider(root));
+    mo.observe(scroller, { childList: true, subtree: true });
+  }
+  updateProductSlider(root);
+}
+
 // ---------- home ----------
 async function initHome() {
   const [cat, catData] = await Promise.all([loadCatalog(), loadCategoryData(BASE)]);
@@ -266,7 +319,10 @@ async function initHome() {
   const catsEl = document.getElementById("home-cats");
   if (catsEl) catsEl.innerHTML = cols.map((c) => categoryTile(c)).join("");
   const grid = document.getElementById("home-products");
-  if (grid) grid.innerHTML = cat.products.length ? cat.products.slice(0, 8).map(productCard).join("") : emptyState();
+  if (grid) {
+    grid.innerHTML = cat.products.length ? cat.products.slice(0, 8).map(productCard).join("") : emptyState();
+    wireProductSlider(grid.closest("[data-product-slider]"));
+  }
   const count = document.getElementById("stat-products");
   if (count) count.textContent = String(cat.products.length);
 

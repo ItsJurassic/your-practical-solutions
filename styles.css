@@ -683,3 +683,73 @@ a.product-soon .soon-btn { pointer-events: none; }
 .sheet-body .spot-group + .spot-group { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line, #e6e8e3); }
 .sheet-body .spot-group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .sheet-body .spot-group-head h4 { margin: 0; font-family: var(--display, inherit); font-size: 1.02rem; font-weight: 650; }
+
+
+/* Popular products slider — mobile only. Desktop keeps the regular product grid. */
+.product-slider-controls { display: none; }
+@media (max-width: 899px) {
+  #featured .product-slider { display: block; }
+  #featured .product-slider .products {
+    display: flex;
+    flex-wrap: nowrap;
+    grid-template-columns: none;
+    gap: 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    scroll-snap-stop: always;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+    scrollbar-width: none;
+  }
+  #featured .product-slider .products::-webkit-scrollbar { display: none; }
+  #featured .product-slider .products > .product,
+  #featured .product-slider .products > .product-soon {
+    flex: 0 0 calc((100% - 12px) / 2);
+    width: calc((100% - 12px) / 2);
+    max-width: calc((100% - 12px) / 2);
+    scroll-snap-align: start;
+    min-width: 0;
+  }
+  #featured .product-slider-controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 16px;
+    margin-top: 16px;
+  }
+  #featured .product-slider.is-static .product-slider-controls { display: none; }
+  #featured .product-slider-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--ink);
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    transition: background .15s, border-color .15s, opacity .15s, box-shadow .15s;
+  }
+  #featured .product-slider-btn:hover:not(:disabled) {
+    background: var(--soft);
+    border-color: #cfd4ce;
+  }
+  #featured .product-slider-btn:focus-visible {
+    outline: 2px solid rgba(31,74,61,.45);
+    outline-offset: 2px;
+  }
+  #featured .product-slider-btn:disabled {
+    opacity: .35;
+    cursor: default;
+    box-shadow: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #featured .product-slider .products { scroll-behavior: auto; }
+  }
+}
